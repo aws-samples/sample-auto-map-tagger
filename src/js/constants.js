@@ -1,7 +1,7 @@
         // Template version — single source of truth for the SemVer constant.
         // The deployable YAML and configurator.html are both generated from src/
         // (npm run build), so this constant flows into every artifact automatically.
-        const TEMPLATE_VERSION = 'v22.2.1';
+        const TEMPLATE_VERSION = 'v22.3.0';
 
         // Version history surfaced in the Update flow. Bullets are intentionally English-only —
         // translating release notes across 7 languages for every PR is unsustainable. Labels
@@ -9,6 +9,13 @@
         // Tags: bugfix, coverage, breaking, security, perf, other.
         // Keep the newest entry's version in sync with TEMPLATE_VERSION above.
         const VERSION_HISTORY = [
+            {
+                version: 'v22.3.0',
+                date: '2026-12-22',
+                changes: [
+                    { tag: 'other', text: 'New opt-in TagMode parameter (always | if-missing, default always — existing behavior unchanged). With if-missing the tagger leaves a resource untouched when it already carries a non-empty map-migrated tag, logging EXISTING_MAP_TAG_KEPT and emitting an ExistingMapTagKept metric when the found value differs from this MPE ID. Existing tags are read through the Resource Groups Tagging API, which is eventually consistent: a tag set moments earlier by IaC (e.g. Terraform default_tags) may not be visible yet, so a just-created resource can still be tagged. Upgrade-safe: a deployment that does not set TagMode keeps overwriting exactly as before.' },
+                ],
+            },
             {
                 version: 'v22.2.1',
                 date: '2026-09-10',

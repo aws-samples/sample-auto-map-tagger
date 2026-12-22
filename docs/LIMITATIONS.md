@@ -51,6 +51,18 @@ Since v22.2.0 the tagger detects this drift and raises `TagDriftAlarm` with that
 
 ---
 
+## `TagMode = if-missing` — eventual consistency and what it does not fix
+
+The opt-in `if-missing` mode (v22.3.0; design in [design-tag-if-missing.md](design-tag-if-missing.md)) leaves a resource alone when it already carries a non-empty `map-migrated` tag. It has these limits:
+
+1. **Eventually consistent reads can miss a new tag.** Existing tags are read through the Resource Groups Tagging API. A tag set moments earlier — e.g. Terraform `default_tags` at creation — may not be visible yet, so the tagger sees "missing" and tags the resource with its own MPE ID anyway. If the IaC declares the tag, its next apply restores the IaC value (the IaC stays the source of truth), so expect an occasional brief flip. Strongly-consistent per-service reads were considered and rejected as far larger work (about 26 native tag call sites).
+2. **A wrong existing value is preserved, never corrected.** A typo or the wrong agreement ID in a non-empty `map-migrated` tag is kept. A value that differs from the tagger's MPE ID is logged (`EXISTING_MAP_TAG_KEPT`) and counted in `MapAutoTagger/ExistingMapTagKept`, but no alarm is attached in this release. Empty or whitespace-only values count as missing; key matching is case-sensitive.
+3. **Resource types the Tagging API does not index are tagged as before.** The read returns nothing, so the pre-check treats the tag as missing.
+4. **One extra `GetResources` call per ARN.** Throttles are retried in-invocation; persistent failures retry via SQS and, if they never clear, reach the DLQ. A failed read never results in a write. `always` mode adds no read.
+5. **Scoping is unchanged.** A tagger acts only on accounts in its scope, and one account still maps to one MPE. `if-missing` does not let two taggers share an account; it only stops a tagger replacing values that are already there. Org/StackSet mode still has no backfill.
+
+---
+
 ## EventBridge 256KB Event Limit
 
 CloudTrail events exceeding 256KB are silently dropped by EventBridge and will never trigger the Lambda. This is an AWS platform hard limit. Extremely rare in practice — only possible for unusually complex resource creation events. No workaround exists.

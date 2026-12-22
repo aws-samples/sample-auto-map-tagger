@@ -4,6 +4,10 @@
             const scopeMode = config.scopeMode;
             const vpcIds = JSON.stringify(config.scopedVpcIds);
             const tagNonVpc = config.tagNonVpcServices;
+            // Whitelist, not passthrough: configs predating v22.3.0 (and the
+            // disabled Editor flow) carry no tagMode — they must render the
+            // 'always' default rather than the string "undefined".
+            const tagMode = config.tagMode === 'if-missing' ? 'if-missing' : 'always';
             const scopedAccountIdsJson = (config.useAccountScope && config.stacksetAccounts && config.stacksetAccounts.length > 0)
                 ? JSON.stringify(config.stacksetAccounts.map(a => a.id))
                 : '["ALL"]';
@@ -294,6 +298,15 @@ Parameters:
     Default: '${tagNonVpc}'
     AllowedValues: ['true', 'false']
     Description: Whether to tag non-VPC services when VPC scoping is active
+  TagMode:
+    Type: String
+    Default: '${tagMode}'
+    AllowedValues: ['always', 'if-missing']
+    Description: >
+      always (default) = apply this MPE ID to every in-scope resource, overwriting any
+      existing map-migrated value. if-missing = leave a resource untouched when it already
+      has a non-empty map-migrated tag (read via the eventually-consistent Resource Groups
+      Tagging API, so a tag set moments earlier by IaC may not be seen yet).
   AlertEmail:
     Type: String
     Default: '${alertEmail}'
@@ -353,7 +366,8 @@ Resources:
             "scope_mode": "\${ScopeMode}",
             "scoped_account_ids": \${ScopedAccountIds},
             "scoped_vpc_ids": \${ScopedVpcIds},
-            "tag_non_vpc_services": \${TagNonVpcServices}
+            "tag_non_vpc_services": \${TagNonVpcServices},
+            "tag_mode": "\${TagMode}"
           }
 
   AutoTaggerRole:

@@ -2337,6 +2337,75 @@ def _emit_class_metric(error_class, mpe_id):
     except Exception as mx:
         print(f'Could not emit TagFailureByClass metric ({error_class}): {mx}')
 
+# Tag mode (v22.3.0, opt-in): 'always' (default) re-applies this MPE ID to
+# every in-scope resource, overwriting any existing map-migrated value.
+# 'if-missing' leaves a resource alone when it already carries a non-empty
+# map-migrated tag (e.g. set at creation by Terraform default_tags).
+# See docs/design-tag-if-missing.md.
+_TAG_MODES = ('always', 'if-missing')
+
+# RGTA indexes these global services only in one region, keyed by the ARN
+# service segment (arn.split(':')[2]).
+_RGTA_GLOBAL_REGION = {
+    'iam': 'us-east-1',
+    'cloudfront': 'us-east-1',
+    'route53': 'us-east-1',
+    'globalaccelerator': 'us-west-2',
+}
+_RGTA_CLIENTS = {}
+
+def _rgta_client_for(region):
+    if not region:
+        return tagging
+    if region not in _RGTA_CLIENTS:
+        _RGTA_CLIENTS[region] = boto3.client(
+            'resourcegroupstaggingapi', region_name=region
+        )
+    return _RGTA_CLIENTS[region]
+
+def _existing_map_tag_value(arn, region, tag_key):
+    """Return the resource's current non-empty value for tag_key, else None.
+
+    Read via the Resource Groups Tagging API, which is EVENTUALLY
+    CONSISTENT: a tag set moments ago (e.g. by IaC at creation) may not be
+    visible yet, in which case this returns None and the caller tags the
+    resource anyway. Accepted trade-off (design-tag-if-missing.md Q1) —
+    strongly-consistent per-service reads would mean one reader per service.
+
+    Read errors are NOT swallowed: the caller sits inside the per-ARN
+    try/except, so throttles/5xx classify as transient and retry via SQS
+    (fail closed: never overwrite on an unknown tag state).
+    """
+    parts = arn.split(':')
+    service = parts[2] if len(parts) > 2 else ''
+    arn_region = parts[3] if len(parts) > 3 else ''
+    lookup_region = _RGTA_GLOBAL_REGION.get(service) or arn_region or region
+    client = _rgta_client_for(lookup_region)
+    response = _retry_throttles(lambda: client.get_resources(ResourceARNList=[arn]))
+    # A single ARN was requested, so any mapping returned is that resource;
+    # no ResourceARN equality check (a formatting difference would turn into
+    # a false "missing" and an unwanted overwrite).
+    for resource in response.get('ResourceTagMappingList', []):
+        for tag in resource.get('Tags', []):
+            value = tag.get('Value')
+            if tag.get('Key') == tag_key and isinstance(value, str) and value.strip():
+                return value
+    return None
+
+def _emit_existing_tag_kept_metric(mpe_id):
+    try:
+        boto3.client('cloudwatch').put_metric_data(
+            Namespace='MapAutoTagger',
+            MetricData=[{
+                'MetricName': 'ExistingMapTagKept',
+                'Dimensions': [{'Name': 'MpeId', 'Value': mpe_id}],
+                'Value': 1,
+                'Unit': 'Count',
+            }],
+        )
+    except Exception as mx:
+        print(f'Could not emit ExistingMapTagKept metric ({mpe_id}): {mx}')
+
 def _unwrap_sqs_record(record):
     """Extract the inner EventBridge event from one SQS record."""
     return json.loads(record['body'])
@@ -2369,6 +2438,13 @@ def _process_event(eb_event, config):
             datetime.strptime(asd, '%Y-%m-%d')
         except (ValueError, TypeError):
             return f"invalid agreement_start_date: '{asd}'"
+        # A bad tag_mode (only reachable via a manual SSM edit — the CFN
+        # parameter has AllowedValues) must be loud, not silently 'always':
+        # silently overwriting is exactly what an if-missing customer asked
+        # us not to do. Missing key means 'always' (pre-v22.3.0 configs).
+        tag_mode = config.get('tag_mode', 'always')
+        if tag_mode not in _TAG_MODES:
+            return f"invalid tag_mode: '{tag_mode}' (expected one of always, if-missing)"
         return None
 
     broken = _config_broken()
@@ -2438,6 +2514,7 @@ def _process_event(eb_event, config):
 
     tag_key = 'map-migrated'
     tag_value = config['mpe_id']
+    tag_mode = config.get('tag_mode', 'always')
 
     # Per-ARN loop. A single record's ARNs share classification
     # fate: if any ARN classifies transient, the whole record goes
@@ -2447,6 +2524,18 @@ def _process_event(eb_event, config):
     worst_err = None
     for arn in arns:
         try:
+            if tag_mode == 'if-missing':
+                found = _existing_map_tag_value(arn, region, tag_key)
+                if found is not None:
+                    if found != tag_value:
+                        print(
+                            f'EXISTING_MAP_TAG_KEPT arn={arn} found={found} expected={tag_value}'
+                            ' — tag_mode=if-missing: preserving the existing non-empty tag'
+                        )
+                        _emit_existing_tag_kept_metric(tag_value)
+                    else:
+                        print(f'Already tagged {arn} with {tag_key}={tag_value}, nothing to do')
+                    continue
             tag_resource(arn, tag_key, tag_value, target_region=region)
             print(f'Tagged {arn} with {tag_key}={tag_value}')
             continue

@@ -534,6 +534,18 @@
                 </label>
             </div>
 
+            <!-- Tag mode: overwrite (default) vs keep an existing map-migrated tag (v22.3.0) -->
+            <div class="card">
+                <h2><span data-i18n="rv_tag_mode">Existing map-migrated tag</span> <span class="hint" style="font-weight:normal;font-size:13px;" data-i18n="ui_optional">(optional)</span></h2>
+                <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;">
+                    <input type="checkbox" id="tagIfMissing" style="margin-top:3px;flex-shrink:0;">
+                    <div>
+                        <strong data-i18n="ui_tag_if_missing">Keep existing map-migrated tags (only tag resources that don't already have one)</strong>
+                        <p class="hint" style="margin-top:4px;" data-i18n="ui_tag_if_missing_hint">Leave unchecked (default) to always apply this MPE ID, overwriting any existing map-migrated value. When checked, a resource that already has a non-empty map-migrated tag is left untouched and logged. Existing tags are read through the Resource Groups Tagging API, which is eventually consistent: a tag set moments earlier by IaC such as Terraform may not be visible yet, so a just-created resource can still be tagged by the auto-tagger.</p>
+                    </div>
+                </label>
+            </div>
+
             <!-- Service coverage summary -->
             <div class="card">
                 <h2 data-i18n="ui_coverage_title">What Gets Tagged</h2>
@@ -1172,7 +1184,7 @@
         // Template version — single source of truth for the SemVer constant.
         // The deployable YAML and configurator.html are both generated from src/
         // (npm run build), so this constant flows into every artifact automatically.
-        const TEMPLATE_VERSION = 'v22.2.1';
+        const TEMPLATE_VERSION = 'v22.3.0';
 
         // Version history surfaced in the Update flow. Bullets are intentionally English-only —
         // translating release notes across 7 languages for every PR is unsustainable. Labels
@@ -1180,6 +1192,13 @@
         // Tags: bugfix, coverage, breaking, security, perf, other.
         // Keep the newest entry's version in sync with TEMPLATE_VERSION above.
         const VERSION_HISTORY = [
+            {
+                version: 'v22.3.0',
+                date: '2026-12-22',
+                changes: [
+                    { tag: 'other', text: 'New opt-in TagMode parameter (always | if-missing, default always — existing behavior unchanged). With if-missing the tagger leaves a resource untouched when it already carries a non-empty map-migrated tag, logging EXISTING_MAP_TAG_KEPT and emitting an ExistingMapTagKept metric when the found value differs from this MPE ID. Existing tags are read through the Resource Groups Tagging API, which is eventually consistent: a tag set moments earlier by IaC (e.g. Terraform default_tags) may not be visible yet, so a just-created resource can still be tagged. Upgrade-safe: a deployment that does not set TagMode keeps overwriting exactly as before.' },
+                ],
+            },
             {
                 version: 'v22.2.1',
                 date: '2026-09-10',
@@ -3434,6 +3453,9 @@ ${t('d_instr_idempotent')}`;
                 includeBackfill: deployMode !== 'multi'
                     && document.getElementById('includeBackfill').checked,
                 usesIac: document.getElementById('usesIac').checked,
+                // 'always' (default) overwrites an existing map-migrated value;
+                // 'if-missing' leaves a resource that already has one untouched.
+                tagMode: document.getElementById('tagIfMissing').checked ? 'if-missing' : 'always',
             };
 
             if (deployMode === 'single') {
@@ -3512,6 +3534,10 @@ ${t('d_instr_idempotent')}`;
             } else {
                 rows.push([t('ui_tagging_scope'), t('rv_all_resources')]);
             }
+
+            rows.push([t('rv_tag_mode'), config.tagMode === 'if-missing'
+                ? t('rv_tag_mode_if_missing')
+                : t('rv_tag_mode_always')]);
 
             rows.push([t('ui_backfill_title'), config.deployMode === 'multi'
                 ? t('rv_backfill_not_multi')
@@ -3657,6 +3683,8 @@ const en_translations = {
             ui_vpc_limit:'Limit tagging to specific VPCs only',
             ui_tag_non_vpc:'Also tag non-VPC resources (Amazon S3, Amazon DynamoDB, AWS Lambda, Amazon SNS, Amazon SQS, etc.)',
             ui_tag_non_vpc_hint:'These services have no VPC association. Check to tag them all regardless of VPC scope (recommended for MAP eligibility).',
+            ui_tag_if_missing:'Keep existing map-migrated tags (only tag resources that don\'t already have one)',
+            ui_tag_if_missing_hint:'Leave unchecked (default) to always apply this MPE ID, overwriting any existing map-migrated value. When checked, a resource that already has a non-empty map-migrated tag is left untouched and logged. Existing tags are read through the Resource Groups Tagging API, which is eventually consistent: a tag set moments earlier by IaC such as Terraform may not be visible yet, so a just-created resource can still be tagged by the auto-tagger.',
             ui_vpc_ids:'VPC IDs', ui_vpc_ids_hint:'(only VPC-bound resources in these VPCs are tagged)',
             ui_add_vpc:'+ Add another VPC', ui_add_account:'+ Add another account', ui_add_region:'+ Add another region',
             ui_migration_account_ids:'Migration Account IDs', ui_migration_account_ids_hint:'(for reference — the stack deploys to the entire org automatically)',
@@ -3698,6 +3726,7 @@ const en_translations = {
             rv_yes:'Yes', rv_no:'No', rv_disabled:'Disabled', rv_enabled:'Enabled',
             rv_multi_method:'Multi-Account Method', rv_stackset:'StackSet (per-account Lambda)', rv_central:'Central Lambda (cross-account)',
             rv_target_accounts:'Target Accounts', rv_tag_non_vpc:'Tag non-VPC services',
+            rv_tag_mode:'Existing map-migrated tag', rv_tag_mode_always:'Overwrite (always apply this MPE ID)', rv_tag_mode_if_missing:'Keep (tag only if missing)',
             rv_all_resources:'All resources in target account(s)',
             rv_backfill_enabled:'Enabled — tags existing resources since agreement start date (~5 min after deploy)',
             rv_backfill_not_multi:'Not available for multi-account deployments',
@@ -4031,6 +4060,8 @@ ui_instr_single_title:'배포 지침 — 단일 계정',
             ui_vpc_limit:'특정 VPC로만 태그 지정 제한',
             ui_tag_non_vpc:'비VPC 리소스도 태그 지정 (S3, DynamoDB, Lambda, SNS, SQS 등)',
             ui_tag_non_vpc_hint:'이 서비스들은 VPC 연결이 없습니다. MAP 적격성을 위해 VPC 범위에 관계없이 모두 태그를 지정하는 것이 권장됩니다.',
+            ui_tag_if_missing:'기존 map-migrated 태그 유지(태그가 없는 리소스에만 태그 지정)',
+            ui_tag_if_missing_hint:'선택하지 않은 상태(기본값)로 두면 이 MPE ID가 항상 적용되어 기존 map-migrated 값을 덮어씁니다. 선택하면 비어 있지 않은 map-migrated 태그가 이미 있는 리소스는 변경되지 않고 로그에 기록됩니다. 기존 태그는 Resource Groups Tagging API를 통해 읽습니다. 이 API는 최종 일관성을 따르므로 Terraform과 같은 IaC가 방금 설정한 태그가 아직 표시되지 않을 수 있으며, 이에 따라 새로 생성된 리소스에도 자동 태거가 태그를 지정할 수 있습니다.',
             ui_vpc_ids:'VPC ID', ui_vpc_ids_hint:'(이 VPC의 VPC 바인딩 리소스만 태그가 지정됨)',
             ui_add_vpc:'+ VPC 추가', ui_add_account:'+ 계정 추가', ui_add_region:'+ 리전 추가',
             ui_migration_account_ids:'마이그레이션 계정 ID', ui_migration_account_ids_hint:'(참조용 — 스택은 전체 조직에 자동으로 배포됨)',
@@ -4071,6 +4102,7 @@ ui_instr_single_title:'배포 지침 — 단일 계정',
             rv_yes:'예', rv_no:'아니오', rv_disabled:'비활성화', rv_enabled:'활성화',
             rv_multi_method:'다중 계정 방법', rv_stackset:'StackSet (계정별 Lambda)', rv_central:'중앙 Lambda (교차 계정)',
             rv_target_accounts:'대상 계정', rv_tag_non_vpc:'비VPC 서비스 태그 지정',
+            rv_tag_mode:'기존 map-migrated 태그', rv_tag_mode_always:'덮어쓰기(이 MPE ID 항상 적용)', rv_tag_mode_if_missing:'유지(태그가 없는 경우에만 태그 지정)',
             rv_all_resources:'대상 계정의 모든 리소스',
             rv_backfill_enabled:'활성화됨 — 협약 시작일 이후 기존 리소스 태그 지정 (~5분 후)',
             rv_backfill_not_multi:'멀티 계정 배포에서는 사용 불가',
@@ -4379,6 +4411,8 @@ ui_instr_single_title:'デプロイ手順 — シングルアカウント',
             ui_vpc_limit:'特定のVPCのみにタグ付けを制限',
             ui_tag_non_vpc:'非VPCリソースにもタグを付ける (S3、DynamoDB、Lambda、SNS、SQS など)',
             ui_tag_non_vpc_hint:'これらのサービスにはVPC関連付けがありません。MAP適格性のためにVPCスコープに関係なくすべてにタグを付けることを推奨します。',
+            ui_tag_if_missing:'既存の map-migrated タグを保持する（タグがまだ付いていないリソースにのみタグを付ける）',
+            ui_tag_if_missing_hint:'チェックを外したまま（デフォルト）にすると、この MPE ID が常に適用され、既存の map-migrated 値は上書きされます。チェックすると、空でない map-migrated タグがすでに付いているリソースは変更されず、ログに記録されます。既存のタグは Resource Groups Tagging API 経由で読み取られます。この API は結果整合性であるため、Terraform などの IaC によって直前に設定されたタグがまだ表示されず、新しく作成されたリソースにも自動タグ付けが行われる場合があります。',
             ui_vpc_ids:'VPC ID', ui_vpc_ids_hint:'(これらのVPC内のVPCバインドリソースのみタグが付けられます)',
             ui_add_vpc:'+ VPCを追加', ui_add_account:'+ アカウントを追加', ui_add_region:'+ リージョンを追加',
             ui_migration_account_ids:'移行アカウントID', ui_migration_account_ids_hint:'(参考情報 — スタックは組織全体に自動的にデプロイされます)',
@@ -4419,6 +4453,7 @@ ui_instr_single_title:'デプロイ手順 — シングルアカウント',
             rv_yes:'はい', rv_no:'いいえ', rv_disabled:'無効', rv_enabled:'有効',
             rv_multi_method:'マルチアカウント方式', rv_stackset:'StackSet（アカウントごとのLambda）', rv_central:'中央Lambda（クロスアカウント）',
             rv_target_accounts:'対象アカウント', rv_tag_non_vpc:'非VPCサービスのタグ付け',
+            rv_tag_mode:'既存の map-migrated タグ', rv_tag_mode_always:'上書き（この MPE ID を常に適用）', rv_tag_mode_if_missing:'保持（タグがない場合にのみタグを付ける）',
             rv_all_resources:'対象アカウントのすべてのリソース',
             rv_backfill_enabled:'有効 — 契約開始日以降の既存リソースにタグ付け（デプロイ後約5分）',
             rv_backfill_not_multi:'マルチアカウントデプロイでは利用不可',
@@ -4727,6 +4762,8 @@ ui_instr_single_title:'部署说明 — 单账户',
             ui_vpc_limit:'仅限特定VPC的资源打标签',
             ui_tag_non_vpc:'同时对非VPC资源打标签（S3、DynamoDB、Lambda、SNS、SQS等）',
             ui_tag_non_vpc_hint:'这些服务没有VPC关联。建议无论VPC范围如何都对其打标签，以确保MAP资格。',
+            ui_tag_if_missing:'保留现有的 map-migrated 标签（仅为尚未添加标签的资源添加标签）',
+            ui_tag_if_missing_hint:'保持未选中状态（默认）可始终应用此 MPE ID，并覆盖任何现有的 map-migrated 值。选中后，已具有非空 map-migrated 标签的资源将保持不变，并记录到日志中。现有标签通过 Resource Groups Tagging API 读取，该 API 具有最终一致性：IaC（例如 Terraform）刚刚设置的标签可能尚不可见，因此自动标记器仍可能为新创建的资源添加标签。',
             ui_vpc_ids:'VPC ID', ui_vpc_ids_hint:'（仅对这些VPC中的VPC绑定资源打标签）',
             ui_add_vpc:'+ 添加VPC', ui_add_account:'+ 添加账户', ui_add_region:'+ 添加区域',
             ui_migration_account_ids:'迁移账户ID', ui_migration_account_ids_hint:'（仅供参考 — 堆栈会自动部署到整个组织）',
@@ -4767,6 +4804,7 @@ ui_instr_single_title:'部署说明 — 单账户',
             rv_yes:'是', rv_no:'否', rv_disabled:'已禁用', rv_enabled:'已启用',
             rv_multi_method:'多账户方法', rv_stackset:'StackSet（每账户Lambda）', rv_central:'中央Lambda（跨账户）',
             rv_target_accounts:'目标账户', rv_tag_non_vpc:'标记非VPC服务',
+            rv_tag_mode:'现有 map-migrated 标签', rv_tag_mode_always:'覆盖（始终应用此 MPE ID）', rv_tag_mode_if_missing:'保留（仅在缺少标签时添加）',
             rv_all_resources:'目标账户中的所有资源',
             rv_backfill_enabled:'已启用 — 标记协议开始日期后的现有资源（部署后约5分钟）',
             rv_backfill_not_multi:'多账户部署不可用',
@@ -5075,6 +5113,8 @@ ui_instr_single_title:'INSTRUKSI DEPLOYMENT — Satu Akun',
             ui_vpc_limit:'Batasi pemberian tag hanya pada VPC tertentu',
             ui_tag_non_vpc:'Beri tag juga pada resource non-VPC (S3, DynamoDB, Lambda, SNS, SQS, dll.)',
             ui_tag_non_vpc_hint:'Layanan ini tidak memiliki asosiasi VPC. Disarankan untuk memberi tag pada semua resource ini terlepas dari cakupan VPC untuk kelayakan MAP.',
+            ui_tag_if_missing:'Pertahankan tag map-migrated yang sudah ada (beri tag hanya pada sumber daya yang belum memilikinya)',
+            ui_tag_if_missing_hint:'Biarkan tidak dicentang (default) untuk selalu menerapkan MPE ID ini dan menimpa nilai map-migrated yang sudah ada. Jika dicentang, sumber daya yang sudah memiliki tag map-migrated yang tidak kosong tidak akan diubah dan akan dicatat dalam log. Tag yang ada dibaca melalui Resource Groups Tagging API, yang konsistensinya bersifat eventual. Tag yang baru saja ditetapkan oleh IaC seperti Terraform mungkin belum terlihat, sehingga sumber daya yang baru dibuat masih dapat diberi tag oleh pemberi tag otomatis.',
             ui_vpc_ids:'VPC ID', ui_vpc_ids_hint:'(hanya resource yang terikat VPC dalam VPC ini yang akan diberi tag)',
             ui_add_vpc:'+ Tambah VPC', ui_add_account:'+ Tambah akun', ui_add_region:'+ Tambah region',
             ui_migration_account_ids:'ID Akun Migrasi', ui_migration_account_ids_hint:'(untuk referensi — stack akan otomatis di-deploy ke seluruh org)',
@@ -5115,6 +5155,7 @@ ui_instr_single_title:'INSTRUKSI DEPLOYMENT — Satu Akun',
             rv_yes:'Ya', rv_no:'Tidak', rv_disabled:'Dinonaktifkan', rv_enabled:'Diaktifkan',
             rv_multi_method:'Metode Multi-Akun', rv_stackset:'StackSet (Lambda per akun)', rv_central:'Lambda Pusat (lintas akun)',
             rv_target_accounts:'Akun Target', rv_tag_non_vpc:'Tag layanan non-VPC',
+            rv_tag_mode:'Tag map-migrated yang sudah ada', rv_tag_mode_always:'Timpa (selalu terapkan MPE ID ini)', rv_tag_mode_if_missing:'Pertahankan (beri tag hanya jika belum ada)',
             rv_all_resources:'Semua resource di akun target',
             rv_backfill_enabled:'Diaktifkan — memberi tag resource yang ada sejak tanggal mulai perjanjian (~5 menit setelah deployment)',
             rv_backfill_not_multi:'Tidak tersedia untuk deployment multi-akun',
@@ -5423,6 +5464,8 @@ ui_instr_single_title:'คำแนะนำการติดตั้ง — �
             ui_vpc_limit:'จำกัดการติด Tag เฉพาะ VPC ที่ระบุ',
             ui_tag_non_vpc:'ติด Tag ทรัพยากรที่ไม่ใช่ VPC ด้วย (S3, DynamoDB, Lambda, SNS, SQS เป็นต้น)',
             ui_tag_non_vpc_hint:'บริการเหล่านี้ไม่มีการเชื่อมต่อ VPC แนะนำให้ติด Tag ทั้งหมดโดยไม่คำนึงถึงขอบเขต VPC เพื่อความครอบคลุมสำหรับ MAP',
+            ui_tag_if_missing:'เก็บแท็ก map-migrated ที่มีอยู่ (แท็กเฉพาะทรัพยากรที่ยังไม่มีแท็ก)',
+            ui_tag_if_missing_hint:'ไม่เลือก (ค่าเริ่มต้น) เพื่อใช้ MPE ID นี้เสมอ โดยเขียนทับค่า map-migrated ที่มีอยู่ เมื่อเลือก ทรัพยากรที่มีแท็ก map-migrated ที่ไม่ว่างอยู่แล้วจะไม่ถูกเปลี่ยนแปลงและจะมีการบันทึกลงในล็อก ระบบจะอ่านแท็กที่มีอยู่ผ่าน Resource Groups Tagging API ซึ่งมีความสอดคล้องในที่สุด ดังนั้นแท็กที่ IaC เช่น Terraform เพิ่งตั้งค่าไว้อาจยังไม่ปรากฏ และทรัพยากรที่สร้างขึ้นใหม่จึงยังอาจได้รับแท็กจากเครื่องมือติดแท็กอัตโนมัติ',
             ui_vpc_ids:'VPC ID', ui_vpc_ids_hint:'(เฉพาะทรัพยากรที่ผูกกับ VPC เหล่านี้จะได้รับ Tag)',
             ui_add_vpc:'+ เพิ่ม VPC', ui_add_account:'+ เพิ่มบัญชี', ui_add_region:'+ เพิ่ม Region',
             ui_migration_account_ids:'ID บัญชีการย้ายระบบ', ui_migration_account_ids_hint:'(สำหรับอ้างอิง — stack จะถูกติดตั้งไปยังทั้งองค์กรโดยอัตโนมัติ)',
@@ -5463,6 +5506,7 @@ ui_instr_single_title:'คำแนะนำการติดตั้ง — �
             rv_yes:'ใช่', rv_no:'ไม่', rv_disabled:'ปิดใช้งาน', rv_enabled:'เปิดใช้งาน',
             rv_multi_method:'วิธีการหลายบัญชี', rv_stackset:'StackSet (Lambda ต่อบัญชี)', rv_central:'Lambda กลาง (ข้ามบัญชี)',
             rv_target_accounts:'บัญชีเป้าหมาย', rv_tag_non_vpc:'ติด Tag บริการที่ไม่ใช่ VPC',
+            rv_tag_mode:'แท็ก map-migrated ที่มีอยู่', rv_tag_mode_always:'เขียนทับ (ใช้ MPE ID นี้เสมอ)', rv_tag_mode_if_missing:'เก็บไว้ (แท็กเฉพาะเมื่อไม่มีแท็ก)',
             rv_all_resources:'ทรัพยากรทั้งหมดในบัญชีเป้าหมาย',
             rv_backfill_enabled:'เปิดใช้งาน — ติด Tag ทรัพยากรที่มีอยู่ตั้งแต่วันที่เริ่มต้นข้อตกลง (~5 นาทีหลังติดตั้ง)',
             rv_backfill_not_multi:'ไม่พร้อมใช้งานสำหรับการติดตั้งแบบหลายบัญชี',
@@ -5771,6 +5815,8 @@ ui_instr_single_title:'HƯỚNG DẪN TRIỂN KHAI — Một tài khoản',
             ui_vpc_limit:'Giới hạn gắn tag chỉ cho các VPC cụ thể',
             ui_tag_non_vpc:'Cũng gắn tag cho resource không thuộc VPC (S3, DynamoDB, Lambda, SNS, SQS, v.v.)',
             ui_tag_non_vpc_hint:'Các dịch vụ này không có liên kết VPC. Nên gắn tag tất cả bất kể phạm vi VPC để đảm bảo đủ điều kiện MAP.',
+            ui_tag_if_missing:'Giữ lại thẻ map-migrated hiện có (chỉ gắn thẻ cho tài nguyên chưa có thẻ)',
+            ui_tag_if_missing_hint:'Bỏ chọn (mặc định) để luôn áp dụng MPE ID này, ghi đè mọi giá trị map-migrated hiện có. Khi được chọn, tài nguyên đã có thẻ map-migrated không trống sẽ được giữ nguyên và ghi vào nhật ký. Thẻ hiện có được đọc qua Resource Groups Tagging API, API này có tính nhất quán cuối cùng. Vì vậy, thẻ vừa được IaC như Terraform đặt có thể chưa hiển thị; tài nguyên vừa tạo vẫn có thể được trình tự động gắn thẻ gắn thẻ.',
             ui_vpc_ids:'VPC ID', ui_vpc_ids_hint:'(chỉ resource liên kết VPC trong các VPC này sẽ được gắn tag)',
             ui_add_vpc:'+ Thêm VPC', ui_add_account:'+ Thêm tài khoản', ui_add_region:'+ Thêm region',
             ui_migration_account_ids:'ID tài khoản di chuyển', ui_migration_account_ids_hint:'(để tham khảo — stack sẽ tự động triển khai đến toàn bộ org)',
@@ -5811,6 +5857,7 @@ ui_instr_single_title:'HƯỚNG DẪN TRIỂN KHAI — Một tài khoản',
             rv_yes:'Có', rv_no:'Không', rv_disabled:'Đã tắt', rv_enabled:'Đã bật',
             rv_multi_method:'Phương thức đa tài khoản', rv_stackset:'StackSet (Lambda mỗi tài khoản)', rv_central:'Lambda trung tâm (đa tài khoản)',
             rv_target_accounts:'Tài khoản mục tiêu', rv_tag_non_vpc:'Gắn tag dịch vụ không thuộc VPC',
+            rv_tag_mode:'Thẻ map-migrated hiện có', rv_tag_mode_always:'Ghi đè (luôn áp dụng MPE ID này)', rv_tag_mode_if_missing:'Giữ lại (chỉ gắn thẻ nếu chưa có)',
             rv_all_resources:'Tất cả resource trong tài khoản mục tiêu',
             rv_backfill_enabled:'Đã bật — gắn tag resource hiện có từ ngày bắt đầu thỏa thuận (~5 phút sau triển khai)',
             rv_backfill_not_multi:'Không khả dụng cho triển khai nhiều tài khoản',
@@ -6737,6 +6784,10 @@ const TAGGING_PERMISSIONS = [
             const scopeMode = config.scopeMode;
             const vpcIds = JSON.stringify(config.scopedVpcIds);
             const tagNonVpc = config.tagNonVpcServices;
+            // Whitelist, not passthrough: configs predating v22.3.0 (and the
+            // disabled Editor flow) carry no tagMode — they must render the
+            // 'always' default rather than the string "undefined".
+            const tagMode = config.tagMode === 'if-missing' ? 'if-missing' : 'always';
             const scopedAccountIdsJson = (config.useAccountScope && config.stacksetAccounts && config.stacksetAccounts.length > 0)
                 ? JSON.stringify(config.stacksetAccounts.map(a => a.id))
                 : '["ALL"]';
@@ -7027,6 +7078,15 @@ Parameters:
     Default: '${tagNonVpc}'
     AllowedValues: ['true', 'false']
     Description: Whether to tag non-VPC services when VPC scoping is active
+  TagMode:
+    Type: String
+    Default: '${tagMode}'
+    AllowedValues: ['always', 'if-missing']
+    Description: >
+      always (default) = apply this MPE ID to every in-scope resource, overwriting any
+      existing map-migrated value. if-missing = leave a resource untouched when it already
+      has a non-empty map-migrated tag (read via the eventually-consistent Resource Groups
+      Tagging API, so a tag set moments earlier by IaC may not be seen yet).
   AlertEmail:
     Type: String
     Default: '${alertEmail}'
@@ -7086,7 +7146,8 @@ Resources:
             "scope_mode": "\${ScopeMode}",
             "scoped_account_ids": \${ScopedAccountIds},
             "scoped_vpc_ids": \${ScopedVpcIds},
-            "tag_non_vpc_services": \${TagNonVpcServices}
+            "tag_non_vpc_services": \${TagNonVpcServices},
+            "tag_mode": "\${TagMode}"
           }
 
   AutoTaggerRole:
@@ -9773,6 +9834,75 @@ ${permissionsList}
               except Exception as mx:
                   print(f'Could not emit TagFailureByClass metric ({error_class}): {mx}')
           
+          # Tag mode (v22.3.0, opt-in): 'always' (default) re-applies this MPE ID to
+          # every in-scope resource, overwriting any existing map-migrated value.
+          # 'if-missing' leaves a resource alone when it already carries a non-empty
+          # map-migrated tag (e.g. set at creation by Terraform default_tags).
+          # See docs/design-tag-if-missing.md.
+          _TAG_MODES = ('always', 'if-missing')
+          
+          # RGTA indexes these global services only in one region, keyed by the ARN
+          # service segment (arn.split(':')[2]).
+          _RGTA_GLOBAL_REGION = {
+              'iam': 'us-east-1',
+              'cloudfront': 'us-east-1',
+              'route53': 'us-east-1',
+              'globalaccelerator': 'us-west-2',
+          }
+          _RGTA_CLIENTS = {}
+          
+          def _rgta_client_for(region):
+              if not region:
+                  return tagging
+              if region not in _RGTA_CLIENTS:
+                  _RGTA_CLIENTS[region] = boto3.client(
+                      'resourcegroupstaggingapi', region_name=region
+                  )
+              return _RGTA_CLIENTS[region]
+          
+          def _existing_map_tag_value(arn, region, tag_key):
+              """Return the resource's current non-empty value for tag_key, else None.
+          
+              Read via the Resource Groups Tagging API, which is EVENTUALLY
+              CONSISTENT: a tag set moments ago (e.g. by IaC at creation) may not be
+              visible yet, in which case this returns None and the caller tags the
+              resource anyway. Accepted trade-off (design-tag-if-missing.md Q1) —
+              strongly-consistent per-service reads would mean one reader per service.
+          
+              Read errors are NOT swallowed: the caller sits inside the per-ARN
+              try/except, so throttles/5xx classify as transient and retry via SQS
+              (fail closed: never overwrite on an unknown tag state).
+              """
+              parts = arn.split(':')
+              service = parts[2] if len(parts) > 2 else ''
+              arn_region = parts[3] if len(parts) > 3 else ''
+              lookup_region = _RGTA_GLOBAL_REGION.get(service) or arn_region or region
+              client = _rgta_client_for(lookup_region)
+              response = _retry_throttles(lambda: client.get_resources(ResourceARNList=[arn]))
+              # A single ARN was requested, so any mapping returned is that resource;
+              # no ResourceARN equality check (a formatting difference would turn into
+              # a false "missing" and an unwanted overwrite).
+              for resource in response.get('ResourceTagMappingList', []):
+                  for tag in resource.get('Tags', []):
+                      value = tag.get('Value')
+                      if tag.get('Key') == tag_key and isinstance(value, str) and value.strip():
+                          return value
+              return None
+          
+          def _emit_existing_tag_kept_metric(mpe_id):
+              try:
+                  boto3.client('cloudwatch').put_metric_data(
+                      Namespace='MapAutoTagger',
+                      MetricData=[{
+                          'MetricName': 'ExistingMapTagKept',
+                          'Dimensions': [{'Name': 'MpeId', 'Value': mpe_id}],
+                          'Value': 1,
+                          'Unit': 'Count',
+                      }],
+                  )
+              except Exception as mx:
+                  print(f'Could not emit ExistingMapTagKept metric ({mpe_id}): {mx}')
+          
           def _unwrap_sqs_record(record):
               """Extract the inner EventBridge event from one SQS record."""
               return json.loads(record['body'])
@@ -9805,6 +9935,13 @@ ${permissionsList}
                       datetime.strptime(asd, '%Y-%m-%d')
                   except (ValueError, TypeError):
                       return f"invalid agreement_start_date: '{asd}'"
+                  # A bad tag_mode (only reachable via a manual SSM edit — the CFN
+                  # parameter has AllowedValues) must be loud, not silently 'always':
+                  # silently overwriting is exactly what an if-missing customer asked
+                  # us not to do. Missing key means 'always' (pre-v22.3.0 configs).
+                  tag_mode = config.get('tag_mode', 'always')
+                  if tag_mode not in _TAG_MODES:
+                      return f"invalid tag_mode: '{tag_mode}' (expected one of always, if-missing)"
                   return None
           
               broken = _config_broken()
@@ -9874,6 +10011,7 @@ ${permissionsList}
           
               tag_key = 'map-migrated'
               tag_value = config['mpe_id']
+              tag_mode = config.get('tag_mode', 'always')
           
               # Per-ARN loop. A single record's ARNs share classification
               # fate: if any ARN classifies transient, the whole record goes
@@ -9883,6 +10021,18 @@ ${permissionsList}
               worst_err = None
               for arn in arns:
                   try:
+                      if tag_mode == 'if-missing':
+                          found = _existing_map_tag_value(arn, region, tag_key)
+                          if found is not None:
+                              if found != tag_value:
+                                  print(
+                                      f'EXISTING_MAP_TAG_KEPT arn={arn} found={found} expected={tag_value}'
+                                      ' — tag_mode=if-missing: preserving the existing non-empty tag'
+                                  )
+                                  _emit_existing_tag_kept_metric(tag_value)
+                              else:
+                                  print(f'Already tagged {arn} with {tag_key}={tag_value}, nothing to do')
+                              continue
                       tag_resource(arn, tag_key, tag_value, target_region=region)
                       print(f'Tagged {arn} with {tag_key}={tag_value}')
                       continue

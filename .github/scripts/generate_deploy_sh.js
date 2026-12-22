@@ -60,6 +60,7 @@ const htmlPath = path.resolve(__dirname, '../../configurator.html');
         scopeMode:        'account',
         scopedVpcIds:     ['NONE'],
         tagNonVpcServices: true,
+        tagMode: 'always',
         includeBackfill:  false,
         regions:          [region],
         stacksetAccounts: [],
