@@ -361,6 +361,9 @@
                 includeBackfill: deployMode !== 'multi'
                     && document.getElementById('includeBackfill').checked,
                 usesIac: document.getElementById('usesIac').checked,
+                // 'always' (default) overwrites an existing map-migrated value;
+                // 'if-missing' leaves a resource that already has one untouched.
+                tagMode: document.getElementById('tagIfMissing').checked ? 'if-missing' : 'always',
             };
 
             if (deployMode === 'single') {
@@ -439,6 +442,10 @@
             } else {
                 rows.push([t('ui_tagging_scope'), t('rv_all_resources')]);
             }
+
+            rows.push([t('rv_tag_mode'), config.tagMode === 'if-missing'
+                ? t('rv_tag_mode_if_missing')
+                : t('rv_tag_mode_always')]);
 
             rows.push([t('ui_backfill_title'), config.deployMode === 'multi'
                 ? t('rv_backfill_not_multi')

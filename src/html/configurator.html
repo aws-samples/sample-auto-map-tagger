@@ -352,6 +352,18 @@
                 </label>
             </div>
 
+            <!-- Tag mode: overwrite (default) vs keep an existing map-migrated tag (v22.3.0) -->
+            <div class="card">
+                <h2><span data-i18n="rv_tag_mode">Existing map-migrated tag</span> <span class="hint" style="font-weight:normal;font-size:13px;" data-i18n="ui_optional">(optional)</span></h2>
+                <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;">
+                    <input type="checkbox" id="tagIfMissing" style="margin-top:3px;flex-shrink:0;">
+                    <div>
+                        <strong data-i18n="ui_tag_if_missing">Keep existing map-migrated tags (only tag resources that don't already have one)</strong>
+                        <p class="hint" style="margin-top:4px;" data-i18n="ui_tag_if_missing_hint">Leave unchecked (default) to always apply this MPE ID, overwriting any existing map-migrated value. When checked, a resource that already has a non-empty map-migrated tag is left untouched and logged. Existing tags are read through the Resource Groups Tagging API, which is eventually consistent: a tag set moments earlier by IaC such as Terraform may not be visible yet, so a just-created resource can still be tagged by the auto-tagger.</p>
+                    </div>
+                </label>
+            </div>
+
             <!-- Service coverage summary -->
             <div class="card">
                 <h2 data-i18n="ui_coverage_title">What Gets Tagged</h2>

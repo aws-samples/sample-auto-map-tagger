@@ -79,6 +79,7 @@ const config = Object.assign({
   stacksetAccounts: [],
   scopedVpcIds: ['NONE'],
   tagNonVpcServices: true,
+  tagMode: 'always',
   alertEmail: '',
   customerName: '',
   includeBackfill: false,

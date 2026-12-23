@@ -69,6 +69,15 @@ provider "aws" {
 `default_tags`), making the IaC the tag's owner. Organizations can additionally
 validate the tag at plan time with AWS Organizations Tag Policies.
 
+If your IaC declares **different** `map-migrated` values per stack in the same
+account, tick **Keep existing map-migrated tags** in the configurator
+(`TagMode=if-missing`): the tagger then leaves any resource that already has a
+non-empty value alone and only fills the ones without. By default it overwrites.
+Existing tags are read through an eventually consistent API, so a tag set
+moments earlier can occasionally still be overwritten — your next `terraform
+apply` restores it (see
+[LIMITATIONS.md](docs/LIMITATIONS.md#tagmode--if-missing--eventual-consistency-and-what-it-does-not-fix)).
+
 If the tag is removed out-of-band anyway, the deployed tagger detects it and
 fires the `TagDriftAlarm` CloudWatch alarm (via the SNS alert topic) with the
 fix above and a query listing the affected resources — see the

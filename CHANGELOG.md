@@ -4,6 +4,26 @@ All notable changes to the MAP 2.0 Auto-Tagger.
 
 ---
 
+## v22.3.0 — 2026-12-22
+
+**Added (MINOR — upgrade-safe; default behavior unchanged):**
+
+- **Opt-in `TagMode` parameter: keep an existing `map-migrated` tag instead of overwriting it.** New CloudFormation parameter `TagMode` (`always` | `if-missing`, default `always`). The configurator gains **Keep existing map-migrated tags** and the review table shows **Existing map-migrated tag: Overwrite / Keep**. Design: `docs/design-tag-if-missing.md`.
+- **Shared live/backfill pre-check.** In `if-missing` the Lambda reads each ARN through the Resource Groups Tagging API (`get_resources`) immediately before tagging. A non-empty `map-migrated` value is left untouched; empty or whitespace-only values count as missing; key matching is case-sensitive. Because the check sits in `_process_event`, it covers live events and the backfill Lambda (same SQS pipeline). In `always` mode no read is performed.
+- **Mismatch visibility.** A kept value that differs from this MPE ID logs `EXISTING_MAP_TAG_KEPT arn=… found=… expected=…` and emits `MapAutoTagger/ExistingMapTagKept` (dimension `MpeId`). An identical value logs "already tagged". No alarm is attached to the metric in this release.
+- **Fail closed.** A failed read (throttle, access denied, 5xx) goes through the existing classifier and never results in a write; transient failures retry via SQS. An invalid `tag_mode` in the SSM config (manual edit only) is a broken config — classified transient, nothing tagged — never silently coerced to `always`.
+- **No new IAM** — `tag:GetResources` is already granted (used by tag-drift detection). Regression tests: `tests/unit/lambda-tag-mode.test.js`.
+
+**Known limitation (accepted by design):** the Tagging API is eventually consistent. A tag set moments earlier by IaC (e.g. Terraform `default_tags`) may not be visible yet, so a just-created resource can still be tagged by the auto-tagger; the IaC re-asserts its value on its next apply. In `if-missing` mode a wrong pre-existing value is preserved, never corrected. See `docs/LIMITATIONS.md`.
+
+**Back-compat:** none for existing deployments. A stack that does not set `TagMode` stays on `always` (template `Default`), and a missing `tag_mode` key in the SSM config also means `always`. Other tags, IAM and scoping are unchanged; org/StackSet mode still has no backfill. The StackSet path inherits the `Default` baked into the per-account template.
+
+**Verification:** unit-tested against the real handler with AWS stubbed, and **live-verified 2026-12-23** on a single-account stack in `eu-central-1` using DynamoDB tables created with their tags: with `TagMode=if-missing` a table already carrying a different `map-migrated` value was preserved (`EXISTING_MAP_TAG_KEPT` logged), a table already carrying this MPE ID logged "Already tagged", and an untagged table was tagged; after updating the live stack to `TagMode=always` (CloudFormation parameter update, SSM config rewritten) a table created with a different value was overwritten.
+The org/StackSet path was also **live-verified 2026-12-23**: a configurator-generated multi-account `deploy.sh` (scope ALL, three regions, `TagMode` ticked) rolled out as a StackSet to a multi-account organization — all active accounts deployed in all three regions, suspended accounts reported honestly as `SKIPPED_SUSPENDED_ACCOUNT`. In two separate member accounts a table created with a different `map-migrated` value was preserved and untagged tables were tagged with the StackSet's MPE ID, so the `TagMode` default baked into the per-account template does reach StackSet instances.
+**UNVERIFIED:** services other than DynamoDB (the pre-check is service-agnostic, but only DynamoDB was exercised live), flipping `TagMode` through `upgrade.sh`, account-limited (non-ALL) org scope with `if-missing`, and the backfill Lambda with `if-missing`. Not claimed in `docs/COVERAGE.md`.
+
+---
+
 ## v22.2.1 — 2026-09-10
 
 **Fixed (PATCH — deploy-time reporting only; no template or runtime change. Regenerate `deploy.sh` from the configurator to pick this up; existing deployed stacks are unaffected):**

@@ -319,7 +319,10 @@ Tags already applied to existing resources are not removed — MAP credits stay 
 No — only resources created after deployment. Enable the backfill option in the configurator to tag resources created up to 90 days before deployment.
 
 **Will it overwrite my other tags?**
-No — it only adds `map-migrated`. All existing tags are untouched.
+No — it never touches other tags. It writes only `map-migrated` (on S3 it reads the bucket's TagSet and writes it back with only that key replaced).
+
+**What if a resource already has a `map-migrated` tag?**
+By default (`TagMode=always`) the tagger overwrites that value with this deployment's MPE ID. With the opt-in **Keep existing map-migrated tags** option (`TagMode=if-missing`), a non-empty existing value is left untouched and logged: an identical value logs "already tagged", a different one logs `EXISTING_MAP_TAG_KEPT` and emits the `ExistingMapTagKept` metric. Empty or whitespace-only values count as missing. Existing tags are read through an eventually consistent API, so a tag set moments earlier may not be visible yet and can still be overwritten — see [LIMITATIONS.md](LIMITATIONS.md).
 
 **What if a resource fails to tag?**
 Failed events go to a Dead Letter Queue. A CloudWatch alarm fires and sends an SNS notification. Tag it manually or investigate the DLQ.
